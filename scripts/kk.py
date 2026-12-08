@@ -213,6 +213,7 @@ for k, v in ENV.items():
     os.environ[str(k)] = str(v)
 
 url = REPO
+tok = None
 if TOKEN_SECRET:
     try:
         from kaggle_secrets import UserSecretsClient
@@ -220,8 +221,11 @@ if TOKEN_SECRET:
     except Exception as exc:  # noqa: BLE001
         tok = None
         log("secret unavailable: %r" % (exc,))
-    if tok:
-        url = REPO.replace("https://", "https://%s:x-oauth-basic@" % tok, 1)
+if not tok:
+    # 兜底：--env-from GH_TOKEN 注入的环境变量（私有仓库）
+    tok = (os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or "").strip() or None
+if tok:
+    url = REPO.replace("https://", "https://x-access-token:%s@" % tok, 1)
 
 ROOT = pathlib.Path("/tmp/kk_repo")
 shutil.rmtree(ROOT, ignore_errors=True)
@@ -232,6 +236,9 @@ if REF:
 cmd += [url, str(ROOT)]
 log("clone %s -> %s" % (REPO, ROOT))
 subprocess.run(cmd, check=True)
+# token 会被写进 .git/config，清掉避免随 output 一起下载
+if tok:
+    subprocess.run(["git", "-C", str(ROOT), "remote", "set-url", "origin", REPO], check=False)
 
 os.chdir(str(ROOT))
 sys.path.insert(0, str(ROOT))
